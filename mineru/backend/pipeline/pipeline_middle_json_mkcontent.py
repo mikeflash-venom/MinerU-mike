@@ -1,10 +1,33 @@
 from loguru import logger
 
 from mineru.utils.char_utils import full_to_half_exclude_marks, is_hyphen_at_line_end
-from mineru.utils.config_reader import get_latex_delimiter_config
+from mineru.utils.config_reader import (
+    get_latex_delimiter_config,
+    get_table_description_enable,
+    get_siliconflow_api_key,
+    get_siliconflow_base_url,
+    get_siliconflow_model,
+)
+from mineru.utils.siliconflow_utils import get_table_description_from_html, get_table_descriptions_batch
 from mineru.backend.pipeline.para_split import ListLineTag
 from mineru.utils.enum_class import BlockType, ContentType, MakeMode
 from mineru.utils.language import detect_lang
+
+
+def _collect_table_htmls_pipeline(paras_of_layout, mode):
+    """按与 make_blocks_to_markdown 相同的顺序收集本页所有表格 HTML。"""
+    out = []
+    for para_block in paras_of_layout:
+        if para_block.get('type') != BlockType.TABLE or mode != MakeMode.MM_MD:
+            continue
+        for block in para_block.get('blocks') or []:
+            if block.get('type') != BlockType.TABLE_BODY:
+                continue
+            for line in block.get('lines') or []:
+                for span in line.get('spans') or []:
+                    if span.get('type') == ContentType.TABLE and span.get('html'):
+                        out.append(span['html'])
+    return out
 
 
 def make_blocks_to_markdown(paras_of_layout,
@@ -12,6 +35,20 @@ def make_blocks_to_markdown(paras_of_layout,
                                       img_buket_path='',
                                       ):
     page_markdown = []
+    # 表格描述：先收集本页所有表格 HTML，并行请求后再按序写入
+    table_htmls = _collect_table_htmls_pipeline(paras_of_layout, mode)
+    if table_htmls and get_table_description_enable() and get_siliconflow_api_key():
+        logger.info(f"Fetching {len(table_htmls)} table description(s) in parallel (model: {get_siliconflow_model()})...")
+        table_descriptions = get_table_descriptions_batch(
+            table_htmls,
+            get_siliconflow_api_key(),
+            model=get_siliconflow_model(),
+            base_url=get_siliconflow_base_url(),
+            max_workers=5,
+        )
+    else:
+        table_descriptions = []
+    table_desc_idx = 0
     for para_block in paras_of_layout:
         para_text = ''
         para_type = para_block['type']
@@ -73,7 +110,13 @@ def make_blocks_to_markdown(paras_of_layout,
                                 if span['type'] == ContentType.TABLE:
                                     # if processed by table model
                                     if span.get('html', ''):
-                                        para_text += f"\n{span['html']}\n"
+                                        table_html = span['html']
+                                        para_text += f"\n{table_html}\n"
+                                        if table_desc_idx < len(table_descriptions):
+                                            desc = table_descriptions[table_desc_idx]
+                                            table_desc_idx += 1
+                                            if desc:
+                                                para_text += f"\n\n{desc}\n\n"
                                     elif span.get('image_path', ''):
                                         para_text += f"![]({img_buket_path}/{span['image_path']})"
                 for block in para_block['blocks']:  # 3rd.拼table_footnote

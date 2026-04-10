@@ -9,13 +9,18 @@ from loguru import logger
 
 from mineru.backend.hybrid.hybrid_magic_model import MagicModel
 from mineru.backend.utils import cross_page_table_merge
-from mineru.utils.config_reader import get_table_enable, get_llm_aided_config
+from mineru.utils.config_reader import (
+    get_llm_aided_config,
+    get_siliconflow_api_key,
+    get_table_enable,
+)
 from mineru.utils.cut_image import cut_image_and_table
 from mineru.utils.enum_class import ContentType
 from mineru.utils.hash_utils import bytes_md5
 from mineru.utils.ocr_utils import OcrConfidence
 from mineru.utils.pdf_image_tools import get_crop_img
 from mineru.version import __version__
+from mineru.utils.siliconflow_utils import batch_get_image_descriptions
 
 
 heading_level_import_success = False
@@ -109,9 +114,47 @@ def blocks_to_page_info(
 
     all_spans = magic_model.get_all_spans()
     # 对image/table/interline_equation的span截图
+    spans_to_process = []
+    
     for span in all_spans:
         if span["type"] in [ContentType.IMAGE, ContentType.TABLE, ContentType.INTERLINE_EQUATION]:
             span = cut_image_and_table(span, page_pil_img, page_img_md5, page_index, image_writer, scale=scale)
+
+            # 收集需要AI描述的项
+            if span["type"] == ContentType.TABLE:
+                image_path = span.get("image_path")
+                if image_path:
+                    full_image_path = os.path.join(image_writer._parent_dir, image_path)
+                    spans_to_process.append({
+                        'span': span,
+                        'image_path': full_image_path,
+                        'prompt': "请用一段话详细描述这个表格的内容，包括主要字段和数据趋势（如果有）。不要输出Markdown格式的表格，只输出文字描述。"
+                    })
+
+            elif span["type"] == ContentType.IMAGE:
+                image_path = span.get("image_path")
+                if image_path:
+                    full_image_path = os.path.join(image_writer._parent_dir, image_path)
+                    spans_to_process.append({
+                        'span': span,
+                        'image_path': full_image_path,
+                        'prompt': "请详细描述这张图片的内容，如果是图表请分析趋势，如果是示意图请说明结构。"
+                    })
+
+    # 并行处理所有收集到的项（需设置环境变量 SILICONFLOW_API_KEY）
+    if spans_to_process:
+        _sf_key = get_siliconflow_api_key()
+        if _sf_key:
+            batch_get_image_descriptions(
+                spans_to_process,
+                api_key=_sf_key,
+                model="Qwen/Qwen3-VL-32B-Instruct",
+                max_workers=10,
+            )
+        else:
+            logger.warning(
+                "跳过 SiliconFlow 图片描述：未设置 SILICONFLOW_API_KEY"
+            )
 
     page_blocks = []
     page_blocks.extend([

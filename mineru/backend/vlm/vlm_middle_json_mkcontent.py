@@ -3,7 +3,16 @@ import os
 from loguru import logger
 
 from mineru.utils.char_utils import full_to_half_exclude_marks, is_hyphen_at_line_end
-from mineru.utils.config_reader import get_latex_delimiter_config, get_formula_enable, get_table_enable
+from mineru.utils.config_reader import (
+    get_latex_delimiter_config,
+    get_formula_enable,
+    get_table_enable,
+    get_table_description_enable,
+    get_siliconflow_api_key,
+    get_siliconflow_base_url,
+    get_siliconflow_model,
+)
+from mineru.utils.siliconflow_utils import get_table_description_from_html, get_table_descriptions_batch
 from mineru.utils.enum_class import MakeMode, BlockType, ContentType, ContentTypeV2
 from mineru.utils.language import detect_lang
 
@@ -91,8 +100,39 @@ def merge_para_with_text(para_block, formula_enable=True, img_buket_path=''):
     return para_text
 
 
+def _collect_table_htmls_vlm(para_blocks, make_mode, table_enable):
+    """按与 mk_blocks_to_markdown 相同的顺序收集本页所有表格 HTML。"""
+    out = []
+    if make_mode != MakeMode.MM_MD or not table_enable:
+        return out
+    for para_block in para_blocks:
+        if para_block.get('type') != BlockType.TABLE:
+            continue
+        for block in para_block.get('blocks') or []:
+            if block.get('type') != BlockType.TABLE_BODY:
+                continue
+            for line in block.get('lines') or []:
+                for span in line.get('spans') or []:
+                    if span.get('type') == ContentType.TABLE and span.get('html'):
+                        out.append(span['html'])
+    return out
+
+
 def mk_blocks_to_markdown(para_blocks, make_mode, formula_enable, table_enable, img_buket_path=''):
     page_markdown = []
+    table_htmls = _collect_table_htmls_vlm(para_blocks, make_mode, table_enable)
+    if table_htmls and get_table_description_enable() and get_siliconflow_api_key():
+        logger.info(f"Fetching {len(table_htmls)} table description(s) in parallel (model: {get_siliconflow_model()})...")
+        table_descriptions = get_table_descriptions_batch(
+            table_htmls,
+            get_siliconflow_api_key(),
+            model=get_siliconflow_model(),
+            base_url=get_siliconflow_base_url(),
+            max_workers=5,
+        )
+    else:
+        table_descriptions = []
+    table_desc_idx = 0
     for para_block in para_blocks:
         para_text = ''
         para_type = para_block['type']
@@ -123,6 +163,8 @@ def mk_blocks_to_markdown(para_blocks, make_mode, formula_enable, table_enable, 
                                     if span['type'] == ContentType.IMAGE:
                                         if span.get('image_path', ''):
                                             para_text += f"![]({img_buket_path}/{span['image_path']})"
+                                        if span.get('description', ''):
+                                            para_text += f"\n\n{span['description']}\n\n"
                     for block in para_block['blocks']:  # 3rd.拼image_footnote
                         if block['type'] == BlockType.IMAGE_FOOTNOTE:
                             para_text += '  \n' + merge_para_with_text(block)
@@ -134,6 +176,8 @@ def mk_blocks_to_markdown(para_blocks, make_mode, formula_enable, table_enable, 
                                     if span['type'] == ContentType.IMAGE:
                                         if span.get('image_path', ''):
                                             para_text += f"![]({img_buket_path}/{span['image_path']})"
+                                        if span.get('description', ''):
+                                            para_text += f"\n\n{span['description']}\n\n"
                     for block in para_block['blocks']:  # 2nd.拼image_caption
                         if block['type'] == BlockType.IMAGE_CAPTION:
                             para_text += '  \n' + merge_para_with_text(block)
@@ -153,7 +197,13 @@ def mk_blocks_to_markdown(para_blocks, make_mode, formula_enable, table_enable, 
                                     # if processed by table model
                                     if table_enable:
                                         if span.get('html', ''):
-                                            para_text += f"\n{span['html']}\n"
+                                            table_html = span['html']
+                                            para_text += f"\n{table_html}\n"
+                                            if table_desc_idx < len(table_descriptions):
+                                                desc = table_descriptions[table_desc_idx]
+                                                table_desc_idx += 1
+                                                if desc:
+                                                    para_text += f"\n\n{desc}\n\n"
                                         elif span.get('image_path', ''):
                                             para_text += f"![]({img_buket_path}/{span['image_path']})"
                                     else:

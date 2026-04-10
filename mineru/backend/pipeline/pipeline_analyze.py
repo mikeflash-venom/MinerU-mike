@@ -176,7 +176,11 @@ def batch_image_analyze(
             ) from e
 
     gpu_memory = get_vram(device)
-    if gpu_memory >= 16:
+    if gpu_memory >= 40:
+        batch_ratio = 48
+    elif gpu_memory >= 24:
+        batch_ratio = 24
+    elif gpu_memory >= 16:
         batch_ratio = 16
     elif gpu_memory >= 12:
         batch_ratio = 8

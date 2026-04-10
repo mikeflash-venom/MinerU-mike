@@ -110,6 +110,26 @@ def get_table_enable(table_enable):
     return table_enable
 
 
+def get_table_description_enable():
+    """是否在表格下方追加一段由 SiliconFlow 生成的表格文字叙述（便于 GraphRAG 等提取）。"""
+    return os.getenv('MINERU_TABLE_DESCRIPTION_ENABLE', 'false').lower() in ('true', '1', 'yes')
+
+
+def get_siliconflow_api_key():
+    """SiliconFlow API Key，用于表格描述等。请勿写死在代码中，使用环境变量 SILICONFLOW_API_KEY。"""
+    return os.getenv('SILICONFLOW_API_KEY', '').strip() or None
+
+
+def get_siliconflow_base_url():
+    """SiliconFlow API 基地址，默认 https://api.siliconflow.cn/v1"""
+    return os.getenv('SILICONFLOW_BASE_URL', 'https://api.siliconflow.cn/v1').strip() or None
+
+
+def get_siliconflow_model():
+    """SiliconFlow 模型名，如 Qwen/Qwen3-VL-32B-Instruct"""
+    return os.getenv('SILICONFLOW_MODEL', 'Qwen/Qwen3-VL-32B-Instruct').strip() or None
+
+
 def get_latex_delimiter_config():
     config = read_config()
     if config is None:

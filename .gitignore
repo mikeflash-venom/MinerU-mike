@@ -51,3 +51,13 @@ _build/
 
 
 output/
+
+# Local environments, IDE, user data / runs
+.venv/
+.venv_new/
+.idea/
+input*/
+output*/
+mineru.egg-info/
+mineru_run_log.txt
+*biaozhun.org*.md
