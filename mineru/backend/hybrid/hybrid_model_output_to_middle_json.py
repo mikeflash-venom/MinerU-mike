@@ -141,20 +141,14 @@ def blocks_to_page_info(
                         'prompt': "请详细描述这张图片的内容，如果是图表请分析趋势，如果是示意图请说明结构。"
                     })
 
-    # 并行处理所有收集到的项（需设置环境变量 SILICONFLOW_API_KEY）
+    # 并行处理所有收集到的项
     if spans_to_process:
-        _sf_key = get_siliconflow_api_key()
-        if _sf_key:
-            batch_get_image_descriptions(
-                spans_to_process,
-                api_key=_sf_key,
-                model="Qwen/Qwen3-VL-32B-Instruct",
-                max_workers=10,
-            )
-        else:
-            logger.warning(
-                "跳过 SiliconFlow 图片描述：未设置 SILICONFLOW_API_KEY"
-            )
+        batch_get_image_descriptions(
+            spans_to_process, 
+            api_key="sk-ibqcqijpjrfccfksgbfwxnglhzortsmuoknlnrurvpzzupqv",
+            model="Qwen/Qwen3-VL-32B-Instruct",
+            max_workers=10
+        )
 
     page_blocks = []
     page_blocks.extend([
